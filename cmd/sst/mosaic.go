@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kballard/go-shellquote"
@@ -122,6 +123,11 @@ func CmdMosaic(c *cli.Cli) error {
 					cmd.Env = append(cmd.Env, "FORCE_COLOR=1")
 					for k, v := range nextEnv.Env {
 						cmd.Env = append(cmd.Env, fmt.Sprintf("%s=%s", k, v))
+					}
+					if goruntime.GOOS != "windows" {
+						cmd.SysProcAttr = &syscall.SysProcAttr{
+							Setpgid: true,
+						}
 					}
 					cmd.Stdin = os.Stdin
 					cmd.Stdout = os.Stdout
@@ -353,7 +359,6 @@ func CmdMosaic(c *cli.Cli) error {
 	err = wg.Wait()
 	slog.Info("done mosaic", "err", err)
 	return err
-
 }
 
 func diff(a map[string]string, b map[string]string) bool {
