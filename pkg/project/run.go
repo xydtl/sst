@@ -289,17 +289,10 @@ func (p *Project) RunNext(ctx context.Context, input *StackInput) error {
 	}
 
 	if input.Command == "deploy" || input.Command == "diff" {
-		providersUpgrading := p.getProvidersUpgrading(workdir)
+		upgradeMsgs := p.checkProviderUpgrade(completed.Resources)
 
-		majorUpgrades := []string{}
-		for provider, upgradeType := range providersUpgrading {
-			if upgradeType == "major" {
-				majorUpgrades = append(majorUpgrades, provider)
-			}
-		}
-
-		if len(majorUpgrades) > 0 {
-			return util.NewReadableError(nil, fmt.Sprintf("Major version upgrade detected for provider(s): %s. Run `sst refresh` to migrate your state to this version. Then run `sst diff` to verify there are no unexpected changes. For more information, visit <LINK HERE TO DOCS>", strings.Join(majorUpgrades, ", ")))
+		if len(upgradeMsgs) > 0 {
+			return util.NewReadableError(nil, strings.Join(upgradeMsgs, "\n\n"))
 		}
 
 		for provider, opts := range p.app.Providers {

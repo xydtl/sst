@@ -1,143 +1,95 @@
 package project
 
 import (
-	"log/slog"
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
+	"github.com/pulumi/pulumi/sdk/v3/go/common/apitype"
 )
 
-type ProjectPreflight struct{}
+type migrationNotice struct {
+	providerName string
+	fromVersion  string
+	toVersion    string
+	message      string
+}
 
-func (p *Project) getProvidersUpgrading(workdir *PulumiWorkdir) map[string]string {
-	log := slog.Default().With("service", "project.preflight")
-	result := make(map[string]string)
-	checkpoint, err := workdir.Export()
+var migrationNotices = []migrationNotice{
+	{
+		providerName: "aws",
+		fromVersion:  "6.0.0",
+		toVersion:    "7.0.0",
+		message:      "Upgrading AWS provider to v7 contains some breaking changes in pulumi components and requires state migration before deploying. Refer the SST release notes and the pulumi migration guide to make the relevent changes before deploying: https://www.pulumi.com/registry/packages/aws/how-to-guides/7-0-migration",
+	},
+}
 
-	if err != nil || checkpoint == nil || checkpoint.Latest == nil {
-		return result
+func (p *Project) checkProviderUpgrade(resources []apitype.ResourceV3) []string {
+	providerVersions := make(map[string]string)
+
+	// We iterate backwards over the slice b/c when multiple provider versions are present (i.e. just after refreshing but before deploying)
+	// the old provider version appears at the end of the array, and we want to override the version checkpoint with the new version.
+	for i := len(resources) - 1; i >= 0; i-- {
+		v := resources[i]
+		name := strings.TrimPrefix(string(v.Type), "pulumi:providers:")
+		if name == string(v.Type) {
+			continue
+		}
+		versionOutput, ok := v.Outputs["version"].(string)
+		if !ok {
+			continue
+		}
+		providerVersions[name] = versionOutput
 	}
 
-	// looking at provider resources (type = "pulumi:providers:*")
-	providerVersions := make(map[string]string) // URN -> version
-	for _, resource := range checkpoint.Latest.Resources {
-		resourceType := string(resource.Type)
-		if !strings.HasPrefix(resourceType, "pulumi:providers:") {
-			continue
-		}
+	var messages []string
 
-		if resource.Inputs == nil {
-			continue
-		}
-
-		versionInterface, ok := resource.Inputs["version"]
+	for _, entry := range p.lock {
+		currentVersionStr, ok := providerVersions[entry.Name]
 		if !ok {
 			continue
 		}
 
-		version, ok := versionInterface.(string)
-		if !ok {
+		currentVersion, err := semver.NewVersion(currentVersionStr)
+		if err != nil {
 			continue
 		}
 
-		providerVersions[string(resource.URN)] = version
-	}
-
-	// Track which providers are actually used by resources
-	providersInUse := make(map[string]string) // provider name -> version
-
-	for _, resource := range checkpoint.Latest.Resources {
-		if resource.Provider == "" {
+		targetVersion, err := semver.NewVersion(entry.Version)
+		if err != nil {
 			continue
 		}
 
-		// The provider field has a UUID at the end that we need to strip
-		// Resource provider:  "urn:pulumi:james::aws-full::pulumi:providers:random::default_4_18_2::61adb215-aad5-4981-a591-ef3b50cb5dcc"
-		// Provider URN:       "urn:pulumi:james::aws-full::pulumi:providers:random::default_4_18_2"
-		// We need to strip the last "::" and UUID
-		providerRef := string(resource.Provider)
-		providerRefParts := strings.Split(providerRef, "::")
-		if len(providerRefParts) < 4 {
-			continue
-		}
-		// Remove the UUID (last part) to get the provider URN
-		providerURN := strings.Join(providerRefParts[:len(providerRefParts)-1], "::")
-
-		// Look up the provider version from the map we built
-		version, ok := providerVersions[providerURN]
-		if !ok {
+		// Check if this is an upgrade
+		if !currentVersion.LessThan(targetVersion) {
 			continue
 		}
 
-		// Extract provider type from the URN (e.g., "pulumi:providers:aws")
-		if len(providerRefParts) < 3 {
-			continue
-		}
-		providerType := providerRefParts[2]
-		if !strings.HasPrefix(providerType, "pulumi:providers:") {
-			continue
-		}
-
-		providerName := strings.TrimPrefix(providerType, "pulumi:providers:")
-
-		// Track provider usage - handle multiple versions
-		if _, ok := providersInUse[providerName]; !ok {
-			providersInUse[providerName] = version
-		}
-	}
-
-	// Step 3: Compare versions in state with lock file
-	for _, lockEntry := range p.lock {
-		currProviderVersion, exists := providersInUse[lockEntry.Name]
-		if !exists {
-			continue
-		}
-
-		// Check each version in use for this provider
-		log.Info("comparing versions",
-			"provider", lockEntry.Name,
-			"state", currProviderVersion,
-			"lock", lockEntry.Version)
-
-		stateVer, err := semver.NewVersion(currProviderVersion)
-		lockVer, err2 := semver.NewVersion(lockEntry.Version)
-
-		if err == nil && err2 == nil {
-			upgradeType := ""
-			if stateVer.Major() < lockVer.Major() {
-				upgradeType = "major"
-				log.Warn("major provider version upgrade detected",
-					"provider", lockEntry.Name,
-					"state_version", currProviderVersion,
-					"lock_version", lockEntry.Version,
-					"state_major", stateVer.Major(),
-					"lock_major", lockVer.Major())
-			} else if stateVer.Minor() < lockVer.Minor() {
-				upgradeType = "minor"
-				log.Info("minor provider version upgrade detected",
-					"provider", lockEntry.Name,
-					"state_version", currProviderVersion,
-					"lock_version", lockEntry.Version)
-			} else if stateVer.Patch() < lockVer.Patch() {
-				upgradeType = "patch"
-				log.Info("patch provider version upgrade detected",
-					"provider", lockEntry.Name,
-					"state_version", currProviderVersion,
-					"lock_version", lockEntry.Version)
+		// Check against all applicable upgrade rules
+		for _, rule := range migrationNotices {
+			if rule.providerName != entry.Name {
+				continue
 			}
 
-			if upgradeType != "" {
-				if existing, ok := result[lockEntry.Name]; ok {
-					if existing == "major" {
-						continue
-					} else if existing == "minor" && upgradeType == "patch" {
-						continue
-					}
-				}
-				result[lockEntry.Name] = upgradeType
+			ruleFrom, err := semver.NewVersion(rule.fromVersion)
+			if err != nil {
+				continue
+			}
+
+			ruleTo, err := semver.NewVersion(rule.toVersion)
+			if err != nil {
+				continue
+			}
+
+			// Check if the upgrade path crosses this rule's version range
+			// Current version must be >= fromVersion AND < toVersion
+			// Target version must be >= toVersion
+			if currentVersion.Compare(ruleFrom) >= 0 &&
+				currentVersion.Compare(ruleTo) < 0 &&
+				targetVersion.Compare(ruleTo) >= 0 {
+				messages = append(messages, rule.message)
 			}
 		}
 	}
 
-	return result
+	return messages
 }
