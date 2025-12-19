@@ -105,6 +105,14 @@ var CmdDeploy = &cli.Command{
 				Long:  "Deploy resources like `sst dev` would.",
 			},
 		},
+		{
+			Name: "refresh",
+			Type: "bool",
+			Description: cli.Description{
+				Short: "Refresh state before deploying",
+				Long:  "Refresh your state before deploying.",
+			},
+		},
 	},
 	Examples: []cli.Example{
 		{
@@ -156,6 +164,7 @@ var CmdDeploy = &cli.Command{
 			ServerPort: s.Port,
 			Verbose:    c.Bool("verbose"),
 			Continue:   c.Bool("continue"),
+			Refresh:    c.Bool("refresh"),
 		})
 		if err != nil {
 			return err

@@ -291,7 +291,7 @@ func (p *Project) RunNext(ctx context.Context, input *StackInput) error {
 	if input.Command == "deploy" || input.Command == "diff" {
 		upgradeMsgs := p.checkProviderUpgrade(completed.Resources)
 
-		if len(upgradeMsgs) > 0 {
+		if len(upgradeMsgs) > 0 && !input.Refresh {
 			return util.NewReadableError(nil, strings.Join(upgradeMsgs, "\n\n"))
 		}
 
@@ -324,6 +324,9 @@ func (p *Project) RunNext(ctx context.Context, input *StackInput) error {
 		args = append([]string{"refresh", "--yes", "--run-program"}, args...)
 	case "deploy":
 		args = append([]string{"up", "--yes", "-f"}, args...)
+		if input.Refresh {
+			args = append(args, "--refresh", "--run-program")
+		}
 	case "remove":
 		args = append([]string{"destroy", "--yes", "-f"}, args...)
 	}
