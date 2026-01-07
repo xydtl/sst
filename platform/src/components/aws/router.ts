@@ -2135,7 +2135,12 @@ function setUrlOrigin(urlHost, override) {
       protocol: "https",
       sslProtocols: ["TLSv1.2"],
     },
-    originAccessControlConfig: {
+    originAccessControlConfig: override.type === "lambda" ? {
+      enabled: true,
+      signingBehavior: "no-override",
+      signingProtocol: "sigv4",
+      originType: "lambda",
+    } : {
       enabled: false,
     }
   };

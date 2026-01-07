@@ -2525,6 +2525,7 @@ export class Function extends Component implements Link.Linkable {
             entries: fnUrl.functionUrl.apply((fnUrl) => ({
               metadata: JSON.stringify({
                 host: new URL(fnUrl).host,
+                type: "lambda",
               }),
             })),
             purge: false,
