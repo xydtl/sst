@@ -79,6 +79,12 @@ var CmdDeploy = &cli.Command{
 			"sst deploy --dev",
 			"```",
 			"The `--dev` flag will deploy your resources as if you were running `sst dev`.",
+			"",
+			"```bash frame=\"none\"",
+			"sst deploy --refresh",
+			"```",
+			"Pass --refresh flag to refresh your state resources before deploying any changes.",
+			"This is useful for making sure your state reflects your cloud resources accurately before applying updates.",
 		}, "\n"),
 	},
 	Flags: []cli.Flag{
@@ -103,6 +109,14 @@ var CmdDeploy = &cli.Command{
 			Description: cli.Description{
 				Short: "Deploy in dev mode",
 				Long:  "Deploy resources like `sst dev` would.",
+			},
+		},
+		{
+			Name: "refresh",
+			Type: "bool",
+			Description: cli.Description{
+				Short: "Refresh state before deploying",
+				Long:  "Refresh your state before deploying.",
 			},
 		},
 	},
@@ -156,6 +170,7 @@ var CmdDeploy = &cli.Command{
 			ServerPort: s.Port,
 			Verbose:    c.Bool("verbose"),
 			Continue:   c.Bool("continue"),
+			Refresh:    c.Bool("refresh"),
 		})
 		if err != nil {
 			return err
